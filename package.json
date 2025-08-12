@@ -2,7 +2,7 @@
     "name": "appinterface-vscode-extension",
     "displayName": "AppInterface Vscode Extension",
     "description": "Extension to validate AppInterface files",
-    "version": "0.0.1",
+    "version": "0.1.0",
     "engines": {
         "vscode": "^1.95.0"
     },
@@ -14,7 +14,27 @@
         "onLanguage:yaml"
     ],
     "main": "./dist/extension.js",
-    "contributes": {},
+    "contributes": {
+        "commands": [
+            {
+                "command": "appinterface.smartSearch",
+                "title": "AppInterface: Smart Search"
+            },
+            {
+                "command": "appinterface.smartSearchSelection",
+                "title": "AppInterface: Smart Search for Selection"
+            }
+        ],
+        "menus": {
+            "editor/context": [
+                {
+                    "command": "appinterface.smartSearchSelection",
+                    "when": "editorHasSelection && resourceExtname == .yml || resourceExtname == .yaml",
+                    "group": "navigation"
+                }
+            ]
+        }
+    },
     "repository": "https://github.com/app-sre/appinterface-vscode-extension",
     "scripts": {
         "vscode:prepublish": "npm run package",
