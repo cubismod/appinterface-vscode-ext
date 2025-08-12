@@ -448,9 +448,10 @@ async function executeSmartSearch(workspaceRoot: string, searchTerm: string) {
 }
 
 /**
- * Shows search results in a webview
+ * Shows search results in a webview with pagination
  */
 async function showSearchResults(searchTerm: string, results: SearchResult[]) {
+  const RESULTS_PER_PAGE = 50; // Show 50 results per page
   const panel = window.createWebviewPanel(
     'smartSearchResults',
     `Smart Search: ${searchTerm}`,
@@ -461,14 +462,25 @@ async function showSearchResults(searchTerm: string, results: SearchResult[]) {
     }
   );
 
-  // Group results by context
-  const grouped = results.reduce((acc, result) => {
-    if (!acc[result.context]) {
-      acc[result.context] = [];
-    }
-    acc[result.context].push(result);
-    return acc;
-  }, {} as Record<string, SearchResult[]>);
+  // Calculate pagination info
+  const totalResults = results.length;
+  const totalPages = Math.ceil(totalResults / RESULTS_PER_PAGE);
+  let currentPage = 1;
+
+  function renderPage(page: number) {
+    // Calculate slice indices for current page
+    const startIndex = (page - 1) * RESULTS_PER_PAGE;
+    const endIndex = startIndex + RESULTS_PER_PAGE;
+    const pageResults = results.slice(startIndex, endIndex);
+
+    // Group page results by context
+    const grouped = pageResults.reduce((acc, result) => {
+      if (!acc[result.context]) {
+        acc[result.context] = [];
+      }
+      acc[result.context].push(result);
+      return acc;
+    }, {} as Record<string, SearchResult[]>);
 
   const contextLabels = {
     'data': 'Configuration Data',
@@ -486,194 +498,265 @@ async function showSearchResults(searchTerm: string, results: SearchResult[]) {
     'other': '📄'
   };
 
-  let htmlContent = `
-    <!DOCTYPE html>
-    <html>
-    <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Smart Search Results</title>
-        <style>
-            body {
-                font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-                margin: 0;
-                padding: 20px;
-                background-color: var(--vscode-editor-background);
-                color: var(--vscode-editor-foreground);
-            }
-            .search-header {
-                margin-bottom: 20px;
-                padding-bottom: 10px;
-                border-bottom: 1px solid var(--vscode-panel-border);
-            }
-            .search-term {
-                background-color: var(--vscode-badge-background);
-                color: var(--vscode-badge-foreground);
-                padding: 2px 6px;
-                border-radius: 3px;
-                font-family: monospace;
-            }
-            .context-section {
-                margin-bottom: 25px;
-            }
-            .context-header {
-                font-size: 18px;
-                font-weight: bold;
-                margin-bottom: 10px;
-                padding: 8px 0;
-                border-bottom: 1px solid var(--vscode-panel-border);
-            }
-            .result-item {
-                margin-bottom: 8px;
-                padding: 8px;
-                background-color: var(--vscode-list-hoverBackground);
-                border-radius: 4px;
-                cursor: pointer;
-                transition: background-color 0.2s;
-            }
-            .result-item:hover {
-                background-color: var(--vscode-list-activeSelectionBackground);
-            }
-            .result-file {
-                font-family: monospace;
-                font-size: 13px;
-                color: var(--vscode-textLink-foreground);
-                margin-bottom: 2px;
-            }
-            .result-location {
-                font-size: 11px;
-                color: var(--vscode-descriptionForeground);
-                margin-bottom: 4px;
-            }
-            .result-text {
-                font-family: monospace;
-                font-size: 12px;
-                background-color: var(--vscode-textCodeBlock-background);
-                padding: 4px 6px;
-                border-radius: 3px;
-                white-space: pre-wrap;
-                overflow-x: auto;
-            }
-            .highlight {
-                background-color: var(--vscode-editor-findMatchHighlightBackground);
-                color: var(--vscode-editor-findMatchForeground);
-                padding: 1px 2px;
-                border-radius: 2px;
-            }
-            .stats {
-                color: var(--vscode-descriptionForeground);
-                font-size: 14px;
-                margin-bottom: 15px;
-            }
-            .context-lines {
-                font-family: monospace;
-                font-size: 12px;
-                background-color: var(--vscode-textCodeBlock-background);
-                border-radius: 3px;
-                overflow-x: auto;
-            }
-            .context-line-normal, .context-line-match {
-                display: flex;
-                line-height: 1.4;
-                white-space: pre;
-            }
-            .context-line-match {
-                background-color: var(--vscode-editor-findMatchHighlightBackground);
-            }
-            .line-number {
-                color: var(--vscode-editorLineNumber-foreground);
-                width: 40px;
-                text-align: right;
-                padding-right: 8px;
-                user-select: none;
-                flex-shrink: 0;
-            }
-            .line-content {
-                flex: 1;
-                padding-left: 4px;
-                overflow-x: auto;
-            }
-        </style>
-    </head>
-    <body>
-        <div class="search-header">
-            <h2>Smart Search Results</h2>
-            <p>Search term: <span class="search-term">${searchTerm}</span></p>
-            <div class="stats">${results.length} results found</div>
-        </div>
-  `;
-
-  // Add sections for each context
-  for (const [context, contextResults] of Object.entries(grouped)) {
-    const emoji = contextEmojis[context as keyof typeof contextEmojis] || '📄';
-    const label = contextLabels[context as keyof typeof contextLabels] || context;
-    
-    htmlContent += `
-      <div class="context-section">
-        <div class="context-header">${emoji} ${label} (${contextResults.length})</div>
+    let htmlContent = `
+      <!DOCTYPE html>
+      <html>
+      <head>
+          <meta charset="UTF-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1.0">
+          <title>Smart Search Results</title>
+          <style>
+              body {
+                  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+                  margin: 0;
+                  padding: 20px;
+                  background-color: var(--vscode-editor-background);
+                  color: var(--vscode-editor-foreground);
+              }
+              .search-header {
+                  margin-bottom: 20px;
+                  padding-bottom: 10px;
+                  border-bottom: 1px solid var(--vscode-panel-border);
+              }
+              .search-term {
+                  background-color: var(--vscode-badge-background);
+                  color: var(--vscode-badge-foreground);
+                  padding: 2px 6px;
+                  border-radius: 3px;
+                  font-family: monospace;
+              }
+              .context-section {
+                  margin-bottom: 25px;
+              }
+              .context-header {
+                  font-size: 18px;
+                  font-weight: bold;
+                  margin-bottom: 10px;
+                  padding: 8px 0;
+                  border-bottom: 1px solid var(--vscode-panel-border);
+              }
+              .result-item {
+                  margin-bottom: 8px;
+                  padding: 8px;
+                  background-color: var(--vscode-list-hoverBackground);
+                  border-radius: 4px;
+                  cursor: pointer;
+                  transition: background-color 0.2s;
+              }
+              .result-item:hover {
+                  background-color: var(--vscode-list-activeSelectionBackground);
+              }
+              .result-file {
+                  font-family: monospace;
+                  font-size: 13px;
+                  color: var(--vscode-textLink-foreground);
+                  margin-bottom: 2px;
+              }
+              .result-location {
+                  font-size: 11px;
+                  color: var(--vscode-descriptionForeground);
+                  margin-bottom: 4px;
+              }
+              .result-text {
+                  font-family: monospace;
+                  font-size: 12px;
+                  background-color: var(--vscode-textCodeBlock-background);
+                  padding: 4px 6px;
+                  border-radius: 3px;
+                  white-space: pre-wrap;
+                  overflow-x: auto;
+              }
+              .highlight {
+                  background-color: var(--vscode-editor-findMatchHighlightBackground);
+                  color: var(--vscode-editor-findMatchForeground);
+                  padding: 1px 2px;
+                  border-radius: 2px;
+              }
+              .stats {
+                  color: var(--vscode-descriptionForeground);
+                  font-size: 14px;
+                  margin-bottom: 15px;
+              }
+              .context-lines {
+                  font-family: monospace;
+                  font-size: 12px;
+                  background-color: var(--vscode-textCodeBlock-background);
+                  border-radius: 3px;
+                  overflow-x: auto;
+              }
+              .context-line-normal, .context-line-match {
+                  display: flex;
+                  line-height: 1.4;
+                  white-space: pre;
+              }
+              .context-line-match {
+                  background-color: var(--vscode-editor-findMatchHighlightBackground);
+              }
+              .line-number {
+                  color: var(--vscode-editorLineNumber-foreground);
+                  width: 40px;
+                  text-align: right;
+                  padding-right: 8px;
+                  user-select: none;
+                  flex-shrink: 0;
+              }
+              .line-content {
+                  flex: 1;
+                  padding-left: 4px;
+                  overflow-x: auto;
+              }
+              .pagination {
+                  display: flex;
+                  justify-content: center;
+                  align-items: center;
+                  gap: 10px;
+                  margin: 20px 0;
+                  padding: 15px 0;
+                  border-top: 1px solid var(--vscode-panel-border);
+              }
+              .pagination-btn {
+                  background-color: var(--vscode-button-background);
+                  color: var(--vscode-button-foreground);
+                  border: none;
+                  padding: 6px 12px;
+                  border-radius: 3px;
+                  cursor: pointer;
+                  font-size: 12px;
+              }
+              .pagination-btn:hover {
+                  background-color: var(--vscode-button-hoverBackground);
+              }
+              .pagination-btn:disabled {
+                  background-color: var(--vscode-button-secondaryBackground);
+                  color: var(--vscode-button-secondaryForeground);
+                  cursor: not-allowed;
+              }
+              .pagination-info {
+                  color: var(--vscode-descriptionForeground);
+                  font-size: 12px;
+              }
+          </style>
+      </head>
+      <body>
+          <div class="search-header">
+              <h2>Smart Search Results</h2>
+              <p>Search term: <span class="search-term">${searchTerm}</span></p>
+              <div class="stats">${totalResults} results found</div>
+          </div>
     `;
 
-    for (const result of contextResults) {
-      let contextHtml = '';
+    // Add pagination controls if needed
+    if (totalPages > 1) {
+      const startResult = (page - 1) * RESULTS_PER_PAGE + 1;
+      const endResult = Math.min(page * RESULTS_PER_PAGE, totalResults);
       
-      if (result.contextLines && result.contextLines.length > 0) {
-        contextHtml = '<div class="context-lines">';
-        for (const contextLine of result.contextLines) {
-          const lineClass = contextLine.isMatch ? 'context-line-match' : 'context-line-normal';
-          const highlightedContent = contextLine.isMatch 
-            ? contextLine.content.replace(
-                new RegExp(`(${searchTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi'),
-                '<span class="highlight">$1</span>'
-              )
-            : contextLine.content;
-            
-          contextHtml += `
-            <div class="${lineClass}">
-              <span class="line-number">${contextLine.lineNumber}</span>
-              <span class="line-content">${highlightedContent}</span>
-            </div>
-          `;
-        }
-        contextHtml += '</div>';
-      } else {
-        // Fallback to single line display
-        const highlightedText = result.text.replace(
-          new RegExp(`(${searchTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi'),
-          '<span class="highlight">$1</span>'
-        );
-        contextHtml = `<div class="result-text">${highlightedText}</div>`;
-      }
-
       htmlContent += `
-        <div class="result-item" onclick="openFile('${result.file}', ${result.line}, ${result.column})">
-          <div class="result-file">${result.relativePath}</div>
-          <div class="result-location">Line ${result.line}, Column ${result.column}</div>
-          ${contextHtml}
+        <div class="pagination">
+          <button class="pagination-btn" onclick="changePage(${page - 1})" ${page <= 1 ? 'disabled' : ''}>← Previous</button>
+          <span class="pagination-info">Page ${page} of ${totalPages} (showing ${startResult}-${endResult} of ${totalResults})</span>
+          <button class="pagination-btn" onclick="changePage(${page + 1})" ${page >= totalPages ? 'disabled' : ''}>Next →</button>
         </div>
       `;
     }
 
-    htmlContent += '</div>';
+    // Add sections for each context
+    for (const [context, contextResults] of Object.entries(grouped)) {
+      const emoji = contextEmojis[context as keyof typeof contextEmojis] || '📄';
+      const label = contextLabels[context as keyof typeof contextLabels] || context;
+      
+      htmlContent += `
+        <div class="context-section">
+          <div class="context-header">${emoji} ${label} (${contextResults.length})</div>
+      `;
+
+      for (const result of contextResults) {
+        let contextHtml = '';
+        
+        if (result.contextLines && result.contextLines.length > 0) {
+          contextHtml = '<div class="context-lines">';
+          for (const contextLine of result.contextLines) {
+            const lineClass = contextLine.isMatch ? 'context-line-match' : 'context-line-normal';
+            const highlightedContent = contextLine.isMatch 
+              ? contextLine.content.replace(
+                  new RegExp(`(${searchTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi'),
+                  '<span class="highlight">$1</span>'
+                )
+              : contextLine.content;
+              
+            contextHtml += `
+              <div class="${lineClass}">
+                <span class="line-number">${contextLine.lineNumber}</span>
+                <span class="line-content">${highlightedContent}</span>
+              </div>
+            `;
+          }
+          contextHtml += '</div>';
+        } else {
+          // Fallback to single line display
+          const highlightedText = result.text.replace(
+            new RegExp(`(${searchTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi'),
+            '<span class="highlight">$1</span>'
+          );
+          contextHtml = `<div class="result-text">${highlightedText}</div>`;
+        }
+
+        htmlContent += `
+          <div class="result-item" onclick="openFile('${result.file}', ${result.line}, ${result.column})">
+            <div class="result-file">${result.relativePath}</div>
+            <div class="result-location">Line ${result.line}, Column ${result.column}</div>
+            ${contextHtml}
+          </div>
+        `;
+      }
+
+      htmlContent += '</div>';
+    }
+
+    // Add pagination controls at bottom if needed
+    if (totalPages > 1) {
+      const startResult = (page - 1) * RESULTS_PER_PAGE + 1;
+      const endResult = Math.min(page * RESULTS_PER_PAGE, totalResults);
+      
+      htmlContent += `
+        <div class="pagination">
+          <button class="pagination-btn" onclick="changePage(${page - 1})" ${page <= 1 ? 'disabled' : ''}>← Previous</button>
+          <span class="pagination-info">Page ${page} of ${totalPages} (showing ${startResult}-${endResult} of ${totalResults})</span>
+          <button class="pagination-btn" onclick="changePage(${page + 1})" ${page >= totalPages ? 'disabled' : ''}>Next →</button>
+        </div>
+      `;
+    }
+
+    htmlContent += `
+          <script>
+              const vscode = acquireVsCodeApi();
+              
+              function openFile(filePath, line, column) {
+                  vscode.postMessage({
+                      command: 'openFile',
+                      filePath: filePath,
+                      line: line,
+                      column: column
+                  });
+              }
+              
+              function changePage(newPage) {
+                  if (newPage >= 1 && newPage <= ${totalPages}) {
+                      vscode.postMessage({
+                          command: 'changePage',
+                          page: newPage
+                      });
+                  }
+              }
+          </script>
+      </body>
+      </html>
+    `;
+
+    panel.webview.html = htmlContent;
   }
 
-  htmlContent += `
-        <script>
-            const vscode = acquireVsCodeApi();
-            
-            function openFile(filePath, line, column) {
-                vscode.postMessage({
-                    command: 'openFile',
-                    filePath: filePath,
-                    line: line,
-                    column: column
-                });
-            }
-        </script>
-    </body>
-    </html>
-  `;
-
-  panel.webview.html = htmlContent;
+  // Initial render
+  renderPage(currentPage);
 
   // Handle messages from the webview
   panel.webview.onDidReceiveMessage(async (message) => {
@@ -687,6 +770,9 @@ async function showSearchResults(searchTerm: string, results: SearchResult[]) {
       } catch (error) {
         window.showErrorMessage(`Could not open file: ${message.filePath}`);
       }
+    } else if (message.command === 'changePage') {
+      currentPage = message.page;
+      renderPage(currentPage);
     }
   });
 }
